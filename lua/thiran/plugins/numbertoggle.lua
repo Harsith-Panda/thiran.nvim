@@ -24,6 +24,7 @@ return {
 				["AvanteTodos"] = true,
 				["AvanteConfirm"] = true,
 				["AvantePromptInput"] = true,
+				["thiran-welcome"] = true,
 			}
 
 			local function hide(buf)

@@ -17,11 +17,14 @@
 -- Your vault path does not belong in this file. Copy
 -- lua/thiran/config/vault.example.lua to lua/thiran/config/vault.lua and edit
 -- the path there. vault.lua is gitignored.
+-- :ThiranSetup can turn this off and write the vault path. That answer overrides the switch below.
 local M = {
 	enabled = true,
 	-- Folder names under Neovim's lazy install directory.
 	plugins = { "obsidian.nvim", "render-markdown.nvim" },
 }
+
+M.enabled = require("thiran.config.setup").bool("notes", M.enabled)
 
 function M.sync()
 	if M.enabled then

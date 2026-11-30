@@ -23,11 +23,14 @@
 -- list. An environment without ipykernel is skipped.
 -- For any other project environment, install ipykernel there, then pick
 -- that kernel with \i.
+-- :ThiranSetup can turn this off. That answer overrides the switch below.
 local M = {
 	enabled = true,
 	-- Folder names under Neovim's lazy install directory.
 	plugins = { "jupytext.nvim", "molten-nvim", "NotebookNavigator.nvim" },
 }
+
+M.enabled = require("thiran.config.setup").bool("notebooks", M.enabled)
 
 local function host_root()
 	return vim.fs.normalize(vim.fn.stdpath("data") .. "/thiran-notebooks")

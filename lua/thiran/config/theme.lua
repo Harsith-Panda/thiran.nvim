@@ -6,7 +6,10 @@
 --   Set `colorscheme` to false to leave colors alone.
 --
 -- `border` is the frame around floats. "single" is square. "rounded" is the curve.
+-- :ThiranSetup can change the frame. That answer overrides the value below.
+local border = require("thiran.config.setup").border("single")
+
 return {
 	colorscheme = "thiran",
-	border = "single",
+	border = border,
 }

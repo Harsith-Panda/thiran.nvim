@@ -48,3 +48,5 @@ require("thiran.config.markdown").sync()
 -- Off removes the notebook plugins and their Python host.
 -- On again installs them during the setup above, when those folders are missing.
 require("thiran.config.notebooks").sync()
+
+require("thiran.config.setup").install()

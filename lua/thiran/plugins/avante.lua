@@ -8,6 +8,7 @@
 --   :Avante claude login     Claude Pro or Max
 --   :Avante chatgpt login    ChatGPT
 --   GEMINI_API_KEY           Gemini, or a logged-in `gemini` CLI
+--   :ThiranSetup             choose these again. The first launch asks on its own.
 --
 -- The chat does not attach the current file on its own. Tools ask before
 -- they read or change files, and they skip gitignored files. Prompt text is
@@ -105,18 +106,20 @@ return {
 			},
 		},
 		opts = function()
+			local preferences = require("thiran.config.setup")
 			local command = agent_command()
-			if vim.fn.executable(command) == 0 then
+			local provider = preferences.provider()
+			if preferences.wants("cursor") and vim.fn.executable(command) == 0 then
 				vim.schedule(function()
 					vim.notify(
-						"Avante needs the Cursor CLI (`agent`). Install it, then run `agent login`.",
+						"Cursor needs the agent CLI. Install it, then run `agent login`.",
 						vim.log.levels.WARN
 					)
 				end)
 			end
 
 			return {
-				provider = "cursor",
+				provider = provider,
 				mode = "agentic",
 				-- Claude and ChatGPT use Avante's own subscription login.
 				-- An API key in the environment still works if auth_type is changed
