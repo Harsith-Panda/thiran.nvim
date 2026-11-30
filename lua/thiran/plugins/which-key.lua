@@ -46,6 +46,14 @@ return {
 			{ "nvim-mini/mini.icons", opts = {} },
 		},
 		opts = {
+			-- Visual mode stays with Neovim. Otherwise Shift-v then y never yanks.
+			triggers = {
+				{ "<auto>", mode = "n" },
+			},
+			spec = {
+				{ "<leader>a", group = "Chat" },
+				{ "<leader>w", group = "Window" },
+			},
 			win = {
 				border = require("thiran.config.theme").border,
 				wo = {

@@ -124,7 +124,24 @@ local function statusline()
 				sections = {
 					lualine_a = {
 						function()
-							return "ask"
+							local names = {
+								cursor = "Cursor",
+								claude = "Claude",
+								["claude-code"] = "Claude",
+								gemini = "Gemini",
+								["gemini-cli"] = "Gemini",
+								openai = "GPT",
+							}
+							local ok, config = pcall(require, "avante.config")
+							local provider = ok and config.provider or "cursor"
+							return names[provider] or provider
+						end,
+					},
+					-- Submit stays on Ctrl-Shift-s. The word sits here instead of a
+					-- floating hint that followed the cursor.
+					lualine_y = {
+						function()
+							return "submit"
 						end,
 					},
 					lualine_c = {
@@ -164,7 +181,18 @@ local function statusline()
 							elseif ft == "AvantePromptInput" then
 								return "ask"
 							end
-							return "chat"
+							local ok, sidebar = pcall(function()
+								return require("avante").get()
+							end)
+							local title = ok and sidebar and sidebar.chat_history and sidebar.chat_history.title
+							if type(title) ~= "string" or title == "" or title == "untitled" then
+								return "chat"
+							end
+							title = title:gsub("%s+", " ")
+							if vim.fn.strdisplaywidth(title) > 18 then
+								return vim.fn.strcharpart(title, 0, 17) .. "…"
+							end
+							return title
 						end,
 					},
 				},

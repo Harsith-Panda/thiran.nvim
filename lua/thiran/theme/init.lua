@@ -36,7 +36,8 @@ function M.chrome()
 	vim.opt.signcolumn = "yes"
 	-- One statusline per window, so the Avante prompt can keep its usage line.
 	vim.opt.laststatus = 2
-	vim.opt.guicursor = "a:block-Cursor-blinkon0"
+	-- Normal and visual stay a steady block. Typing uses a blinking vertical line.
+	vim.opt.guicursor = "n-v:block-Cursor-blinkon0,i-ci-ve-c-sm:ver25-Cursor,r-cr-o:hor20-Cursor"
 	vim.opt.fillchars:append({
 		eob = " ",
 		fold = " ",
