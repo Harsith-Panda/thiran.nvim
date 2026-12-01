@@ -5,6 +5,7 @@
 -- :ThiranSetup test walks these screens and does not save or sign in.
 
 local setup = require("thiran.config.setup")
+local terminals = require("thiran.config.terminals")
 
 local WIDTH = 66
 local AGENTS = {
@@ -86,6 +87,76 @@ local function agent_bin()
 	end
 end
 
+local function dir_has_files(dir)
+	local handle = vim.uv.fs_scandir(dir)
+	if not handle then
+		return false
+	end
+	return vim.uv.fs_scandir_next(handle) ~= nil
+end
+
+local function agent_ready(id)
+	if S.dry then
+		return false, "Test only. Nothing signs in."
+	end
+	if id == "cursor" then
+		local cmd = agent_bin()
+		if not cmd then
+			return false, "The Cursor CLI is not installed. Install it, then run agent login."
+		end
+		vim.notify("Checking Cursor...", vim.log.levels.INFO)
+		local result = vim.system({ cmd, "status" }, { text = true }):wait(5000)
+		local text = (result.stdout or "") .. (result.stderr or "")
+		if result.code == 0 and text:find("Logged in", 1, true) then
+			return true, "Already signed in."
+		end
+		return false, "Cursor is not signed in."
+	end
+	if id == "claude" then
+		local home = vim.fn.stdpath("data") .. "/avante/claude-cloak/anthropic-oauth"
+		if dir_has_files(home) then
+			return true, "Already signed in."
+		end
+		return false, "Claude is not signed in."
+	end
+	if id == "openai" then
+		local home = vim.fn.stdpath("data") .. "/avante/chatgpt"
+		if dir_has_files(home) then
+			return true, "Already signed in."
+		end
+		return false, "GPT is not signed in."
+	end
+	if id == "gemini" then
+		setup.apply_env()
+		local key = vim.env.GEMINI_API_KEY
+		if type(key) == "string" and key ~= "" then
+			return true, "API key is already set."
+		end
+		local creds = vim.fs.normalize("~/.gemini/oauth_creds.json")
+		local stat = vim.uv.fs_stat(creds)
+		if stat and stat.type == "file" and stat.size > 0 then
+			return true, "Already signed in."
+		end
+		return false, "No API key or Gemini sign-in."
+	end
+	return false, ""
+end
+
+local function check_selected(draft)
+	draft.health = {}
+	draft.health_note = {}
+	local first
+	for index, id in ipairs(agent_list(draft.agent_set)) do
+		local ready, note = agent_ready(id)
+		draft.health[id] = ready
+		draft.health_note[id] = note
+		if not ready and not first then
+			first = index
+		end
+	end
+	return first
+end
+
 local function existing_vault()
 	local ok, vault = pcall(require, "thiran.config.vault")
 	if not ok or type(vault) ~= "table" or type(vault.workspaces) ~= "table" then
@@ -108,12 +179,18 @@ local function new_draft()
 		default_agent = "cursor",
 		notes = true,
 		vault = existing_vault(),
+		daily = true,
+		daily_dir = "daily",
+		pdf_dir = "",
 		notebooks = true,
 		border = "single",
+		terminal = terminals.preferred(),
 		login_i = 1,
 		gemini_mode = "choose",
 		started = {},
 		login_done = {},
+		health = {},
+		force_login = {},
 	}
 	if type(saved) ~= "table" then
 		return draft
@@ -132,11 +209,24 @@ local function new_draft()
 	if type(saved.vault) == "string" and saved.vault ~= "" then
 		draft.vault = saved.vault
 	end
+	if type(saved.daily) == "boolean" then
+		draft.daily = saved.daily
+	end
+	if type(saved.daily_dir) == "string" and saved.daily_dir ~= "" then
+		draft.daily_dir = saved.daily_dir
+	end
+	if type(saved.pdf_dir) == "string" then
+		draft.pdf_dir = saved.pdf_dir
+	end
 	if type(saved.notebooks) == "boolean" then
 		draft.notebooks = saved.notebooks
 	end
 	if saved.border == "single" or saved.border == "rounded" then
 		draft.border = saved.border
+	end
+	local picked = terminals.known(saved.terminal)
+	if picked and picked.available() then
+		draft.terminal = picked.id
 	end
 	return draft
 end
@@ -283,11 +373,26 @@ steps_for = function(id)
 	return spec
 end
 
+local function login_pending(draft)
+	local picked = agent_list(draft.agent_set)
+	while draft.login_i <= #picked do
+		local id = picked[draft.login_i]
+		local forced = draft.force_login and draft.force_login[id]
+		local healthy = draft.health and draft.health[id] and not forced
+		if not healthy then
+			return true
+		end
+		draft.login_done[id] = true
+		draft.login_i = draft.login_i + 1
+	end
+	return false
+end
+
 local function advance_login()
 	local draft = S.draft
 	draft.login_i = draft.login_i + 1
 	draft.gemini_mode = "choose"
-	if draft.login_i > #agent_list(draft.agent_set) then
+	if not login_pending(draft) then
 		go("notes")
 		return
 	end
@@ -344,8 +449,14 @@ commit = function(draft)
 		default_agent = default_agent,
 		notes = draft.notes and true or false,
 		vault = draft.vault or "",
+		daily = draft.daily ~= false,
+		daily_dir = type(draft.daily_dir) == "string" and draft.daily_dir or "daily",
+		pdf_dir = type(draft.pdf_dir) == "string" and draft.pdf_dir or "",
 		notebooks = draft.notebooks and true or false,
 		border = draft.border == "rounded" and "rounded" or "single",
+		terminal = (terminals.known(draft.terminal) and terminals.known(draft.terminal).available()) and draft.terminal
+			or terminals.preferred()
+			or "",
 	})
 end
 
@@ -360,8 +471,12 @@ local function keep_defaults()
 		default_agent = "cursor",
 		notes = true,
 		vault = "",
+		daily = true,
+		daily_dir = "daily",
+		pdf_dir = "",
 		notebooks = true,
 		border = "single",
+		terminal = terminals.preferred() or "",
 	})
 	close()
 	vim.notify("Defaults kept. :ThiranSetup opens the choices again.", vim.log.levels.INFO)
@@ -376,7 +491,26 @@ local function back()
 	S.draft.gemini_mode = "choose"
 	S.draft.started = {}
 	S.draft.login_done = {}
+	S.draft.health = {}
+	S.draft.force_login = {}
 	show(S.history[#S.history])
+end
+
+local function begin_signins(draft)
+	local picked = agent_list(draft.agent_set)
+	if #picked == 0 then
+		draft.default_agent = "cursor"
+		go("notes")
+		return
+	end
+	local unready = check_selected(draft)
+	if not unready then
+		go("ready")
+		return
+	end
+	draft.login_i = unready
+	draft.gemini_mode = "choose"
+	go("login")
 end
 
 local function on_enter()
@@ -534,7 +668,7 @@ steps = {
 				{ "Who answers in chat?", "ThiranWelcomeAccent" },
 				"",
 				"More than one is fine. Each login stays separate.",
-				{ "Continue with none leaves sign-in for later.", "ThiranWelcomeMuted" },
+				{ "Enter checks the ones you chose. A signed-in agent moves on.", "ThiranWelcomeMuted" },
 			},
 			choices = choices,
 			on_enter = function(choice)
@@ -545,16 +679,17 @@ steps = {
 				if #picked == 0 then
 					draft.default_agent = "cursor"
 					go("notes")
-				elseif #picked == 1 then
-					draft.default_agent = picked[1]
-					draft.login_i = 1
-					go("signin")
-				else
-					if not draft.agent_set[draft.default_agent] then
-						draft.default_agent = picked[1]
-					end
-					go("default")
+					return
 				end
+				if #picked == 1 then
+					draft.default_agent = picked[1]
+					begin_signins(draft)
+					return
+				end
+				if not draft.agent_set[draft.default_agent] then
+					draft.default_agent = picked[1]
+				end
+				go("default")
 			end,
 		}
 	end,
@@ -579,33 +714,44 @@ steps = {
 			choices = choices,
 			on_enter = function(choice)
 				draft.default_agent = choice.id
-				draft.login_i = 1
-				go("signin")
+				begin_signins(draft)
 			end,
 		}
 	end,
 
-	signin = function()
+	ready = function(draft)
+		local names = {}
+		for _, id in ipairs(agent_list(draft.agent_set)) do
+			names[#names + 1] = NAME[id]
+		end
 		return {
 			footer = "enter continues    b back",
 			index = 1,
 			body = {
-				{ "Sign in now?", "ThiranWelcomeAccent" },
+				{ "Already signed in", "ThiranWelcomeAccent" },
 				"",
-				"You can also do this later with Space a o.",
+				table.concat(names, ", "),
+				{ "The check passed. Continue moves on.", "ThiranWelcomeMuted" },
 			},
 			choices = {
-				{ id = "now", label = "Sign in now" },
-				{ id = "later", label = "Later" },
+				{ id = "next", label = "Continue" },
+				{ id = "again", label = "Sign in again" },
 			},
 			on_enter = function(choice)
-				S.draft.login_i = 1
-				S.draft.gemini_mode = "choose"
-				if choice.id == "now" then
-					go("login")
+				if choice.id == "next" then
+					go("notes")
 					return
 				end
-				go("notes")
+				draft.force_login = {}
+				draft.login_done = {}
+				draft.started = {}
+				draft.gemini_mode = "choose"
+				for _, id in ipairs(agent_list(draft.agent_set)) do
+					draft.force_login[id] = true
+					draft.health[id] = false
+				end
+				draft.login_i = 1
+				go("login")
 			end,
 		}
 	end,
@@ -613,6 +759,40 @@ steps = {
 	login = function(draft)
 		local picked = agent_list(draft.agent_set)
 		local agent = picked[draft.login_i]
+		draft.health = draft.health or {}
+		draft.health_note = draft.health_note or {}
+		draft.force_login = draft.force_login or {}
+		if agent and draft.health[agent] == nil then
+			local ready, note = agent_ready(agent)
+			draft.health[agent] = ready
+			draft.health_note[agent] = note
+		end
+		if agent and draft.health[agent] and not draft.force_login[agent] then
+			return {
+				footer = "enter continues    b back",
+				index = 1,
+				body = {
+					{ NAME[agent], "ThiranWelcomeAccent" },
+					"",
+					draft.health_note[agent] or "Already signed in.",
+				},
+				choices = {
+					{ id = "next", label = "Continue" },
+					{ id = "again", label = "Sign in again" },
+				},
+				on_enter = function(choice)
+					if choice.id == "again" then
+						draft.force_login[agent] = true
+						draft.health[agent] = false
+						draft.started[agent] = nil
+						draft.login_done[agent] = nil
+						refresh()
+						return
+					end
+					finish_login(agent)
+				end,
+			}
+		end
 		if agent == "gemini" and draft.gemini_mode ~= "key" then
 			local note = "The key stays on this machine, outside the repository."
 			if S.dry then
@@ -687,16 +867,27 @@ steps = {
 				open_browser_login("openai", "Avante chatgpt login")
 			end
 		end
+		local signed = {}
+		for _, id in ipairs(picked) do
+			if id ~= agent and draft.health[id] then
+				signed[#signed + 1] = NAME[id]
+			end
+		end
+		local body = {
+			{ NAME[agent], "ThiranWelcomeAccent" },
+			"",
+			detail,
+		}
+		if #signed > 0 then
+			body[#body + 1] = { table.concat(signed, ", ") .. " already signed in.", "ThiranWelcomeMuted" }
+		end
 		return {
 			footer = "enter continues    b back",
 			index = 1,
-			body = {
-				{ NAME[agent], "ThiranWelcomeAccent" },
-				"",
-				detail,
-			},
+			body = body,
 			choices = {
 				{ id = "next", label = "Continue" },
+				{ id = "skip", label = "Skip" },
 			},
 			start = start,
 			on_enter = function()
@@ -724,7 +915,7 @@ steps = {
 					go("vault")
 					return
 				end
-				go("notebooks")
+				go("terminal")
 			end,
 		}
 	end,
@@ -741,6 +932,101 @@ steps = {
 			},
 			on_submit = function(value)
 				draft.vault = value
+				go("daily")
+			end,
+		}
+	end,
+
+	daily = function(draft)
+		return {
+			footer = "enter continues    b back",
+			index = draft.daily and 1 or 2,
+			body = {
+				{ "Daily notes", "ThiranWelcomeAccent" },
+				"",
+				"One note a day, kept in the vault.",
+				"A PDF copy can go to a Google Drive folder.",
+			},
+			choices = {
+				{ id = true, label = "On" },
+				{ id = false, label = "Off" },
+			},
+			on_enter = function(choice)
+				draft.daily = choice.id
+				if choice.id then
+					go("daily_dir")
+					return
+				end
+				go("terminal")
+			end,
+		}
+	end,
+
+	daily_dir = function(draft)
+		return {
+			footer = "enter saves the folder    esc back",
+			field = draft.daily_dir or "daily",
+			body = {
+				{ "Notes folder", "ThiranWelcomeAccent" },
+				"",
+				"A folder inside the vault. The Markdown stays here.",
+				{ "Leave this as daily, or type another name.", "ThiranWelcomeMuted" },
+			},
+			on_submit = function(value)
+				draft.daily_dir = value
+				go("pdf_dir")
+			end,
+		}
+	end,
+
+	pdf_dir = function(draft)
+		return {
+			footer = "enter saves the folder    esc back",
+			field = draft.pdf_dir or "",
+			body = {
+				{ "PDF folder", "ThiranWelcomeAccent" },
+				"",
+				"The Google Drive folder that should receive the PDFs.",
+				{ "Leave this empty to decide later.", "ThiranWelcomeMuted" },
+			},
+			on_submit = function(value)
+				draft.pdf_dir = value
+				go("terminal")
+			end,
+		}
+	end,
+
+	terminal = function(draft)
+		local choices = terminals.choices()
+		local index = 1
+		for i, choice in ipairs(choices) do
+			if choice.id == draft.terminal then
+				index = i
+			end
+		end
+		local body = {
+			{ "Terminal", "ThiranWelcomeAccent" },
+			"",
+			"Where a note opens when you are not already in Neovim.",
+		}
+		local ghostty = terminals.known("ghostty")
+		if ghostty and ghostty.available() then
+			body[#body + 1] = "Ghostty floats Neovim over the current program. Command-Shift-N."
+			body[#body + 1] = { "Restart Ghostty once after choosing it.", "ThiranWelcomeMuted" }
+		end
+		if #choices == 0 then
+			body[#body + 1] = "No floating terminal is available on this machine yet."
+			choices = { { id = "none", label = "Continue" } }
+		end
+		return {
+			footer = "enter continues    b back",
+			index = index,
+			body = body,
+			choices = choices,
+			on_enter = function(choice)
+				if choice.id ~= "none" then
+					draft.terminal = choice.id
+				end
 				go("notebooks")
 			end,
 		}
@@ -798,6 +1084,9 @@ steps = {
 		local chat = #names > 0 and table.concat(names, ", ") or "later"
 		local opens = #names > 0 and (NAME[draft.default_agent] or draft.default_agent) or "Space a o, when you want it"
 		local closing = "Restart Neovim so notes, notebooks, and frames follow this."
+		if draft.terminal == "ghostty" then
+			closing = "Restart Neovim, then restart Ghostty once. Command-Shift-N opens the note."
+		end
 		if S.dry then
 			closing = "Test only. Nothing was saved."
 		else
@@ -813,6 +1102,9 @@ steps = {
 				"Opens with  " .. opens,
 				"Notes       " .. (draft.notes and "on" or "off"),
 				"Vault       " .. ((draft.notes and draft.vault ~= "") and draft.vault or "later"),
+				"Daily       " .. ((draft.notes and draft.daily) and "on" or "off"),
+				"PDFs        " .. ((draft.notes and draft.daily and draft.pdf_dir ~= "") and draft.pdf_dir or "later"),
+				"Terminal    " .. terminals.label(draft.terminal),
 				"Notebooks   " .. (draft.notebooks and "on" or "off"),
 				"Frames      " .. (draft.border == "rounded" and "rounded" or "square"),
 				"",

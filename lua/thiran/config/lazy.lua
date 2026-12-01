@@ -50,4 +50,5 @@ require("thiran.config.markdown").sync()
 require("thiran.config.notebooks").sync()
 
 require("thiran.config.setup").install()
+require("thiran.config.notes").install()
 require("thiran.config.dashboard").install()

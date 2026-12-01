@@ -167,6 +167,10 @@ function M.save(data)
 	if type(markdown) == "table" and type(data.notes) == "boolean" then
 		markdown.enabled = data.notes
 	end
+	local ok, terminals = pcall(require, "thiran.config.terminals")
+	if ok and type(terminals.apply) == "function" then
+		terminals.apply()
+	end
 end
 
 function M.reset()

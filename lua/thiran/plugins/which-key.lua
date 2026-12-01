@@ -52,6 +52,7 @@ return {
 			},
 			spec = {
 				{ "<leader>a", group = "Chat" },
+				{ "<leader>n", group = "Notes" },
 				{ "<leader>w", group = "Window" },
 			},
 			win = {

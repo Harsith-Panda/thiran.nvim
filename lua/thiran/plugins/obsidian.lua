@@ -51,7 +51,6 @@ return {
 		{ "<leader>nn", "<cmd>ObsidianNew<cr>", desc = "New note" },
 		{ "<leader>nf", "<cmd>ObsidianQuickSwitch<cr>", desc = "Find note" },
 		{ "<leader>ns", "<cmd>ObsidianSearch<cr>", desc = "Search notes" },
-		{ "<leader>nt", "<cmd>ObsidianToday<cr>", desc = "Today's note" },
 		{ "<leader>nb", "<cmd>ObsidianBacklinks<cr>", desc = "Note backlinks" },
 		{ "<leader>nr", "<cmd>ObsidianRename<cr>", desc = "Rename note" },
 	},
@@ -72,7 +71,7 @@ return {
 		-- Leave existing YAML alone. A notes folder used by another tool should stay as written.
 		disable_frontmatter = true,
 		daily_notes = {
-			folder = "daily",
+			folder = require("thiran.config.notes").settings().daily_dir,
 			date_format = "%Y-%m-%d",
 		},
 		templates = {
