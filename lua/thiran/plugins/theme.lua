@@ -82,7 +82,7 @@ local function statusline()
 			component_separators = { left = "", right = "" },
 			section_separators = { left = "", right = "" },
 			disabled_filetypes = {
-				statusline = { "dashboard", "alpha" },
+				statusline = { "dashboard", "alpha", "thiran-dashboard" },
 			},
 		},
 		extensions = {
